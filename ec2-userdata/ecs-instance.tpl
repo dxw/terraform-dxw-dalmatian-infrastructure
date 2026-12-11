@@ -76,5 +76,35 @@ mkdir -p ${efs_dirs}
 cd ..
 %{~ endif}%{endif}
 
+# Nightly security updates within the AMI's release. The container runtime and
+# kernel are left to AMI replacement and live patching: updating docker,
+# containerd, runc or ecs-init restarts Docker and every task on the node, and a
+# new kernel needs a reboot.
+sudo dnf -y install dnf-automatic
+cat << 'EOF' | sudo tee /etc/dnf/automatic.conf > /dev/null
+[commands]
+upgrade_type = security
+random_sleep = 0
+network_online_timeout = 60
+download_updates = yes
+apply_updates = yes
+
+[emitters]
+emit_via = stdio
+
+[base]
+debuglevel = 1
+excludepkgs = docker containerd runc ecs-init kernel kernel-modules-extra kernel6.12*
+EOF
+sudo mkdir -p /etc/systemd/system/dnf-automatic-install.timer.d
+cat << 'EOF' | sudo tee /etc/systemd/system/dnf-automatic-install.timer.d/overnight.conf > /dev/null
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* 01:00:00
+RandomizedDelaySec=3h
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now --no-block dnf-automatic-install.timer
+
 # Ensure the ecs service has started
 sudo systemctl start --no-block ecs
