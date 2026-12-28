@@ -191,12 +191,58 @@ A rule without `host` has no such gap.
 
 ## Scoped rate rules
 
-`rate_rules` count requests per client IP whose URI path matches
-`path_regex`, optionally restricted to the listed `methods`. `limit` is per
-`evaluation_window_sec` (60, 120, 300 or 600). The `block` action answers
+`rate_rules` count requests whose URI path matches `path_regex`, per client IP
+unless `aggregate_by` says otherwise, optionally restricted to the listed
+`methods`. `limit` is per `evaluation_window_sec` (60, 120, 300 or 600). The `block` action answers
 with the same 429 response as the site-wide limit. Typical use is a low
 limit on POSTs to login, registration and password-reset paths to stop
 credential stuffing.
+
+### Counting per challenge token
+
+WAF does not tie a challenge token to the address that solved the challenge.
+A botnet can solve it once and replay the `aws-waf-token` cookie from thousands
+of addresses, passing every challenge rule while no address sends enough to
+reach a per-IP limit. `aggregate_by = "waf_token"` counts per cookie value
+instead:
+
+```hcl
+rate_rules = [
+  {
+    name                  = "TokenRateLimit"
+    limit                 = 300
+    evaluation_window_sec = 60
+    action                = "block"
+    path_regex            = "^/"
+    aggregate_by          = "waf_token"
+  },
+]
+```
+
+A token normally belongs to one browser, so set the limit above what one
+visitor's browser can request in the window, counting images, scripts and
+stylesheets served through the same ACL. Only `block` and `count` are allowed,
+because a request with a valid token passes a challenge.
+
+This rule catches replay of the cookie, not every replay of a token. Requests
+without the cookie are not counted, and WAF counts the cookie value as sent,
+without checking that it is a valid token. A client can avoid the rule by
+dropping or varying the cookie, and a challenge rule does not fully close that
+gap:
+
+- With no valid token, the client is stopped on paths a challenge rule covers,
+  and only there.
+- WAF also reads tokens from the `x-aws-waf-token` request header. A client
+  that replays a valid token there, and drops or varies the cookie, can pass
+  the challenge without being counted.
+
+Use the rule alongside challenge rules and `rate_limiting`, not instead of
+them. If a scrape continues while this rule matches nothing, look for that
+header in the WAF log or sampled requests.
+
+`dalmatian waf list-rate-limited-ips` does not report these rules, because WAF
+only lists the keys of rules that count by IP. Use the rule's CloudWatch
+metric or its sampled requests.
 
 ## Logging
 

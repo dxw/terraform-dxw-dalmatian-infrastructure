@@ -591,7 +591,7 @@ variable "infrastructure_ecs_cluster_wafs" {
         geo_rules: List of geo match rules ({ name = "ChallengeNonUK", country_codes = ["GB"], negate = true, action = "challenge", excluded_path_regex = "^/api/auth/" }). `action` is one of block, challenge, captcha or count; `negate` matches requests NOT from the listed countries
         geo_rule_verified_bot_categories: Bot Control categories whose verified bots skip every geo rule (["social_media", "page_preview", "search_engine"]). Moves AWSManagedRulesBotControlRuleSet to run before the geo rules, so it must be in aws_managed_rules
         match_rules: List of request match rules ({ name = "ChallengeSearchEnumeration", action = "challenge", host = "www.example.com", path_regex = "^/search$", query_regex = "(^|&)q=\\[[0-9]{4}\\]", excluded_path_regex = "^/feed", exempt_country_codes = ["GB"] }). A request matches when every condition given holds: `host` is the Host header (exact, case-insensitive), `path_regex` the URI path, `query_regex` the URL-decoded query string; `excluded_path_regex` and `exempt_country_codes` exclude requests. At least one of host, path_regex or query_regex is required. `action` is one of block, challenge, captcha or count
-        rate_rules: List of per-IP rate rules scoped to a URI path regex and optionally to HTTP methods ({ name = "LoginRateLimit", limit = 20, evaluation_window_sec = 300, action = "block", path_regex = "^/login$", methods = ["POST"] })
+        rate_rules: List of rate rules scoped to a URI path regex and optionally to HTTP methods ({ name = "LoginRateLimit", limit = 20, evaluation_window_sec = 300, action = "block", path_regex = "^/login$", methods = ["POST"] }). `aggregate_by` is 'ip' (the default) to count per client IP, or 'waf_token' to count per challenge token (the aws-waf-token cookie) whatever IPs send it; requests without a token are not counted, and only the block and count actions are allowed
         rate_limiting: Site-wide per-IP rate limiting ({ enabled = true, limit = 1000, evaluation_window_sec = 300 })
         challenge_immunity_time_sec: Seconds a solved challenge token stays valid (WAF default is 300)
         captcha_immunity_time_sec: Seconds a solved CAPTCHA token stays valid (WAF default is 300)
@@ -638,6 +638,7 @@ variable "infrastructure_ecs_cluster_wafs" {
       action                = optional(string, "block")
       path_regex            = string
       methods               = optional(list(string), null)
+      aggregate_by          = optional(string, "ip")
     })), null)
     rate_limiting = optional(object({
       enabled               = bool
@@ -725,6 +726,15 @@ variable "infrastructure_ecs_cluster_wafs" {
       ]
     ]))
     error_message = "rate_rules need an action of block, challenge, captcha or count, and an evaluation_window_sec of 60, 120, 300 or 600."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for waf in var.infrastructure_ecs_cluster_wafs : [
+        for rule in waf.rate_rules != null ? waf.rate_rules : [] :
+        rule.aggregate_by == "ip" || (rule.aggregate_by == "waf_token" && contains(["block", "count"], rule.action))
+      ]
+    ]))
+    error_message = "rate_rules aggregate_by must be ip or waf_token, and waf_token needs an action of block or count: a request carrying a valid token passes challenge."
   }
   validation {
     condition = alltrue(flatten([
