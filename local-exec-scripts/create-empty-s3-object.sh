@@ -37,11 +37,22 @@ then
   usage
 fi
 
-if ! aws s3api head-object --bucket "$BUCKET" --key "$KEY" 2>/dev/null
+if HEAD_OBJECT_OUTPUT="$(aws s3api head-object --bucket "$BUCKET" --key "$KEY" 2>&1)"
 then
-    # If the file does not exist, create an empty file (no --body is a zero-byte object)
-    aws s3api put-object --bucket "$BUCKET" --key "$KEY"
-    echo "==> Empty file created in S3 bucket"
-else
     echo "==> File already exists in S3 bucket, skipping creation"
+else
+    # Only a definite 404 means the file is missing. Anything else (access denied,
+    # throttling, no network) could hide a live file, which this would overwrite
+    case "$HEAD_OBJECT_OUTPUT" in
+      *"(404)"*)
+        # No --body is a zero-byte object
+        aws s3api put-object --bucket "$BUCKET" --key "$KEY"
+        echo "==> Empty file created in S3 bucket"
+        ;;
+      *)
+        echo "==> Could not check for $KEY in S3 bucket $BUCKET:" 1>&2
+        echo "$HEAD_OBJECT_OUTPUT" 1>&2
+        exit 1
+        ;;
+    esac
 fi
