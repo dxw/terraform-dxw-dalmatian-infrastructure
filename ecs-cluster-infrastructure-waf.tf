@@ -759,8 +759,24 @@ resource "aws_wafv2_web_acl" "infrastructure_ecs_cluster" {
       statement {
         rate_based_statement {
           limit                 = rule.value["limit"]
-          aggregate_key_type    = "IP"
+          aggregate_key_type    = rule.value["aggregate_by"] == "waf_token" ? "CUSTOM_KEYS" : "IP"
           evaluation_window_sec = rule.value["evaluation_window_sec"]
+
+          # WAF does not tie a token to the address that solved the challenge, so one can be replayed from thousands of IPs
+          dynamic "custom_key" {
+            for_each = rule.value["aggregate_by"] == "waf_token" ? [1] : []
+
+            content {
+              cookie {
+                name = "aws-waf-token"
+
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+          }
 
           scope_down_statement {
             dynamic "regex_match_statement" {
