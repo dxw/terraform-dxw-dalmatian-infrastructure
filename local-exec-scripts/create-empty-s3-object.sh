@@ -39,10 +39,8 @@ fi
 
 if ! aws s3api head-object --bucket "$BUCKET" --key "$KEY" 2>/dev/null
 then
-    # If the file does not exist, create an empty file
-    touch /tmp/empty_file.txt
-    aws s3api put-object --bucket "$BUCKET" --key "$KEY" --body /tmp/empty_file.txt
-    rm /tmp/empty_file.txt
+    # If the file does not exist, create an empty file (no --body is a zero-byte object)
+    aws s3api put-object --bucket "$BUCKET" --key "$KEY"
     echo "==> Empty file created in S3 bucket"
 else
     echo "==> File already exists in S3 bucket, skipping creation"
