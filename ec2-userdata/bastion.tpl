@@ -15,7 +15,7 @@ sudo dnf -y install \
 
 # Add kernel live patching
 sudo dnf -y install kpatch-dnf
-sudo dnf -y install kernel-livepatch auto
+sudo dnf kernel-livepatch -y auto
 
 sudo dnf -y install kpatch-runtime
 sudo systemctl enable --now --no-block kpatch.service
